@@ -1,0 +1,107 @@
+# NiftyBot settings. Every tunable number lives here, never in code.
+# The process ALWAYS starts in paper mode; `mode` and sleeve `live` flags only
+# take effect through the owner's /go-live after the validation gates pass.
+mode: paper                 # paper | live (per sleeve live flags below)
+paper_capital: 500000       # virtual rupees in paper mode
+capital_usage: 0.8
+deposit_threshold: 100      # rupees; a cash gap larger than this is a deposit/withdrawal
+tiers:                      # tradable-capital thresholds in rupees
+  t2: 100000
+  t3: 200000
+  t4: 650000
+  promote_buffer: 0.10
+  promote_days: 10
+sleeves:
+  t1_etf_swing:   {live: false, risk_per_trade: 0.01, max_positions: 4, kind: swing, tier: 1}
+  t2_stock_swing: {live: false, risk_per_trade: 0.01, max_positions: 6, kind: swing, tier: 2}
+  t3_options:     {live: false, risk_per_trade: 0.01, max_trades_per_day: 2, kind: intraday, tier: 3}
+  t4_futures:     {live: false, risk_per_trade: 0.005, max_trades_per_day: 2, kind: intraday, tier: 4}
+intraday_capital_cap: 0.40
+portfolio_daily_loss_limit: 0.02
+min_rr: 1.5
+max_risk_per_trade: 0.01    # /risk is capped here
+risk_confirm_above: 0.005   # /risk above this needs the confirmation word
+daily_loss_limit: 0.015     # per intraday sleeve
+weekly_loss_limit: 0.04
+max_open_intraday_positions: 1
+orders_per_second: 2
+win_rate_prior: {wins: 10, trades: 20}
+win_rate_lookback: 100
+correlation_cap: 0.7
+schedule:
+  start: "08:45"
+  totp_deadline: "09:30"
+  entries_from: "09:45"
+  entries_until: "14:45"
+  square_off: "15:10"
+  swing_run: "15:20"
+  summary: "15:35"
+swing:
+  universe_etfs: [NIFTYBEES, BANKBEES, GOLDBEES, LIQUIDBEES]
+  regime_index: NIFTYBEES
+  safe_haven: LIQUIDBEES
+  breakout_days: 20
+  ema_days: 50
+  regime_sma_days: 200
+  atr_days: 14
+  stop_atr_mult: 2.0
+  trail_atr_mult: 3.0
+  momentum_top_n: 15
+  results_blackout_days: 5
+  target_r: 2.0             # nominal target for the R:R check (trail manages the real exit)
+  default_p_win: 0.5
+contracts:
+  roll_days_before_expiry: 3
+  max_option_spread_pct: 0.003
+  iv_skip_percentile: 0.80
+execution:
+  entry_timeout_sec: 180
+  entry_runaway_r: 0.5
+  stop_place_deadline_sec: 2
+  stop_limit_buffer_pct: 0.003
+  stop_watchdog_sec: 5
+  exit_aggression_pct: 0.003  # exit limit priced this far through the market
+  square_off_retry_sec: 10
+  broker_supports_stop_orders: true   # VERIFY at Angel One; if false the watchdog is the stop
+regime:
+  trend_threshold: 0.6
+  range_threshold: 0.4
+trend_orb:
+  breakout_k: 0.5
+  partial_at_r: 1.5
+  trail_atr_mult: 2.0
+  opening_range_end: "09:45"
+vwap_revert:
+  entry_z: 2.0
+  stop_z: 3.0
+filters:
+  event_buffer_min: 30
+  vix_jump_pause: 0.08
+  stale_feed_sec: 30
+montecarlo:
+  paths: 10000
+  lookback_sessions: 60
+var:
+  paths: 10000
+  max_week_es: 0.06
+costs:                      # VERIFY against Angel One's current rate card
+  brokerage_fno_per_order: 20.0
+  brokerage_delivery_pct: 0.001       # conservative: Angel support page says min(Rs20, 0.1%), min Rs5
+  brokerage_delivery_cap: 20.0
+  brokerage_delivery_min: 5.0
+  stt_futures_sell: 0.0005            # from 1 Apr 2026
+  stt_options_sell_premium: 0.0015    # from 1 Apr 2026
+  stt_delivery_each_side: 0.001
+  exchange_txn_futures: 0.0000173
+  exchange_txn_options: 0.0003503
+  exchange_txn_equity: 0.0000297
+  sebi_fee: 0.000001
+  gst: 0.18
+  stamp_futures_buy: 0.00002
+  stamp_options_buy: 0.00003
+  stamp_delivery_buy: 0.00015
+  dp_charge_per_sell: 13.0
+  slippage_points: 1.0
+backtest:
+  initial_capital: 500000
+  risk_free_rate: 0.065

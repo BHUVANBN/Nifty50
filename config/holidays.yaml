@@ -1,0 +1,3 @@
+# NSE trading holidays (equity + F&O). Update from the NSE holiday list each year.
+holidays:
+  - 2026-12-25

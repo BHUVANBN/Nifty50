@@ -1,0 +1,5 @@
+# Owner-maintained event calendar; update monthly. Times IST.
+# kind: rbi | budget | fed | us_cpi | us_nfp | expiry | other
+# rbi/budget days block all intraday entries.
+events: []
+#  - {date: 2026-12-05, time: "10:00", kind: rbi, name: RBI policy}
