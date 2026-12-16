@@ -201,6 +201,10 @@ class Broker(ABC):
     def working_orders(self) -> list[Order]:
         return [o for o in self.orders() if o.working]
 
+    def orders_by_ids(self, ids) -> list[Order]:
+        want = set(ids)
+        return [o for o in self.orders() if o.id in want]
+
     def is_flat(self, intraday_only: bool = True) -> bool:
         """Flat = no open positions and no working orders. With intraday_only,
         delivery holdings and their GTT stops do not count (they sit for weeks)."""

@@ -38,6 +38,7 @@ class PaperBroker(Broker):
         self.clock = clock
         self.ledger = Ledger(cash, costs)
         self._orders: dict[str, Order] = {}
+        self._working: dict[str, Order] = {}
         self._ltp: dict[str, float] = {}
         self._ids = itertools.count(1)
         self.supports_stop_orders = supports_stop_orders
@@ -77,6 +78,12 @@ class PaperBroker(Broker):
     def get_order(self, oid: str) -> Order:
         return self._orders[oid]
 
+    def orders_by_ids(self, ids) -> list[Order]:
+        return [self._orders[i] for i in ids if i in self._orders]
+
+    def working_orders(self) -> list[Order]:
+        return [o for o in self._working.values() if o.working]
+
     # -- order actions --------------------------------------------------------
     def _place(self, symbol, side, qty, order_type, price, trigger, product, tag) -> str:
         if symbol not in self.instruments:
@@ -93,6 +100,8 @@ class PaperBroker(Broker):
             else:
                 o.status = "TRIGGER_PENDING"
         self._orders[oid] = o
+        if o.working:
+            self._working[oid] = o
         self.order_log.append((self.clock.now(), "place", oid))
         return oid
 
@@ -116,6 +125,7 @@ class PaperBroker(Broker):
             raise OrderRejected(f"unknown order {order_id}")
         if o.working:
             o.status = "CANCELLED"
+        self._working.pop(order_id, None)
         self.order_log.append((self.clock.now(), "cancel", order_id))
 
     # -- market simulation -----------------------------------------------------
@@ -124,9 +134,11 @@ class PaperBroker(Broker):
 
     def on_tick(self, tick: Tick) -> None:
         self._ltp[tick.symbol] = tick.ltp
-        for o in list(self._orders.values()):
+        for o in list(self._working.values()):
             if o.symbol == tick.symbol and o.working:
                 self._match(o, tick)
+            if not o.working:
+                self._working.pop(o.id, None)
         for cb in list(self.tick_listeners):
             cb(tick)
 

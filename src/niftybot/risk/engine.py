@@ -71,12 +71,14 @@ class RiskEngine:
         self.week_es = week_es
         self.oos_seed = oos_seed
         self.day_start_capital: float | None = None
+        self.day_start_equity: float | None = None
         self.week_start_capital: float | None = None
 
     # -- helpers ----------------------------------------------------------------
     def start_of_day(self) -> None:
         cap = self.cap.tradable_capital()
         self.day_start_capital = cap
+        self.day_start_equity = self.cap.equity()
         today = self.clock.now().date()
         stored = self.j.get_state("week_start_capital")
         if (self.week_start_capital is None or today.weekday() == 0
@@ -105,10 +107,11 @@ class RiskEngine:
         return (w + prior.wins) / (n + prior.trades)
 
     def day_pnl(self, sleeve: str | None, since: datetime) -> float:
-        """Realised net since `since` plus open mark-to-market (intraday)."""
+        """Realised net since `since` plus open intraday mark-to-market (intraday
+        trades open and close the same day, so entry is the right mark)."""
         pnl = self.j.realised_net_since(since, sleeve)
         for t in self.j.open_trades():
-            if sleeve and t["sleeve"] != sleeve:
+            if sleeve and t["sleeve"] != sleeve or t["product"] != "INTRADAY":
                 continue
             px = self.broker.ltp(t["symbol"])
             if px is None or t["entry_price"] is None:
@@ -127,7 +130,11 @@ class RiskEngine:
         base = self._base()
         today = self._midnight(now.date())
         wk = self._midnight(week_start(now.date()))
-        if self.day_pnl(None, today) <= -self.s.portfolio_daily_loss_limit * base:
+        if self.day_start_equity is not None:
+            if self.cap.equity() - self.day_start_equity <= \
+                    -self.s.portfolio_daily_loss_limit * base:
+                return "day", "portfolio daily loss limit"
+        elif self.day_pnl(None, today) <= -self.s.portfolio_daily_loss_limit * base:
             return "day", "portfolio daily loss limit"
         for name, sl in self.s.sleeves.items():
             if sl.kind != "intraday":

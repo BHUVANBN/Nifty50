@@ -88,6 +88,7 @@ class Contracts(_Strict):
 
 class Execution(_Strict):
     entry_timeout_sec: float
+    delivery_entry_timeout_sec: float
     entry_runaway_r: float
     stop_place_deadline_sec: float
     stop_limit_buffer_pct: float
@@ -153,6 +154,9 @@ class Costs(_Strict):
 class BacktestCfg(_Strict):
     initial_capital: float
     risk_free_rate: float
+    park_idle_in_liquid: bool
+    liquid_yield: float
+    mc_drawdown_paths: int
 
 
 class WinRatePrior(_Strict):

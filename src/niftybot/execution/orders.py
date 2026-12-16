@@ -65,6 +65,7 @@ class ManagedTrade:
     exit_filled: int = 0
     seen: dict[str, int] = field(default_factory=dict)   # order id -> fills journaled
     rows: dict[str, int] = field(default_factory=dict)   # order id -> journal row
+    status_seen: dict[str, str] = field(default_factory=dict)
     alerted_open: bool = False
     done: bool = False
     adopted: bool = False
@@ -134,10 +135,10 @@ class ExecutionEngine:
     # -- main loop (call on every tick and at least every second) --------------------
     def process(self) -> None:
         now = self.clock.now()
-        orders = {o.id: o for o in self.broker.orders()}
-        for mt in self.trades:
-            if mt.done:
-                continue
+        live = [mt for mt in self.trades if not mt.done]
+        ids = [oid for mt in live for oid in mt.rows] + list(self.orphan_exits)
+        orders = {o.id: o for o in self.broker.orders_by_ids(ids)} if ids else {}
+        for mt in live:
             self._sync_fills(mt, orders, now)
             self._manage_entry(mt, orders, now)
             self._protect(mt, orders, now)
@@ -146,11 +147,14 @@ class ExecutionEngine:
             self._reprice_exits(mt, orders, now)
             self._maybe_close(mt, orders, now)
         self._reprice_orphans(orders, now)
+        closed_now = any(mt.done for mt in live)
+        if closed_now:
+            self.trades = [mt for mt in self.trades if not mt.done]
         if now.time() >= self.s.schedule.square_off and self.squaring_off_date != now.date():
             self.square_off()
         if self.last_reconcile is None or (now - self.last_reconcile).total_seconds() >= 60:
             self.reconcile()
-        if not self.killed:
+        if not self.killed and (live or closed_now):
             breach = self.risk.loss_limit_breach()
             if breach:
                 self.on_kill(f"loss limit hit: {breach[1]}", breach[0])
@@ -187,7 +191,11 @@ class ExecutionEngine:
                                         entry_price=o.avg_price, risk_rs=risk_rs)
                 else:
                     mt.exit_filled += f.qty
+            changed = len(o.fills) != seen or mt.status_seen.get(oid) != o.status
             mt.seen[oid] = len(o.fills)
+            if not changed:
+                continue
+            mt.status_seen[oid] = o.status
             if mt.trade_id is not None:
                 self.j.update_order(row, now, status=o.status, trade_id=mt.trade_id)
             else:
@@ -205,9 +213,11 @@ class ExecutionEngine:
         if ltp is not None:
             lim = self.x.entry_runaway_r * mt.r_points
             runaway = ltp >= mt.sig.entry + lim if mt.is_long else ltp <= mt.sig.entry - lim
-        if age >= self.x.entry_timeout_sec or runaway:
+        timeout = (self.x.delivery_entry_timeout_sec if mt.sig.product == "DELIVERY"
+                   else self.x.entry_timeout_sec)
+        if age >= timeout or runaway:
             self._cancel(o.id)
-            why = "timeout" if age >= self.x.entry_timeout_sec else "price ran away"
+            why = "timeout" if age >= timeout else "price ran away"
             log.info("entry_cancelled", oid=o.id, why=why, filled=o.filled_qty)
             if mt.entry_filled > 0 and not mt.alerted_open:
                 self._trade_alert(mt, o)
@@ -284,8 +294,9 @@ class ExecutionEngine:
             return
         if not self._breached(mt, ltp):
             return
+        reason = "trail" if mt.stop_trigger != mt.sig.stop else "stop"
         if mt.watchdog_only:
-            self._exit_all(mt, "stop", now)
+            self._exit_all(mt, reason, now)
             return
         if mt.breach_since is None:
             mt.breach_since = now
@@ -295,7 +306,7 @@ class ExecutionEngine:
                 (stop is None or stop.working):
             self.send(T.alert(self.is_paper(), f"{mt.sig.instrument}: stop open "
                               f"{self.x.stop_watchdog_sec:.0f}s after trigger — exiting"))
-            self._exit_all(mt, "stop", now)
+            self._exit_all(mt, reason, now)
 
     def _targets(self, mt: ManagedTrade, orders: dict[str, Order], now: datetime) -> None:
         if mt.closing or mt.open_qty <= 0 or mt.sig.product == "DELIVERY":

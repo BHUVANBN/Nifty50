@@ -26,6 +26,8 @@ class Journal:
             Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
         self.engine: Engine = create_engine(url, future=True)
         m.metadata.create_all(self.engine)
+        self.trade_version = 0          # bumped on every trades-table write (cache key)
+        self._cache: dict = {}
 
     def _ins(self, table, **vals) -> int:
         with self.engine.begin() as c:
@@ -67,14 +69,20 @@ class Journal:
         return self._rows(select(m.orders).where(m.orders.c.trade_id == trade_id))
 
     # -- trades ---------------------------------------------------------------
+    def _bump(self) -> None:
+        self.trade_version += 1
+        self._cache.clear()
+
     def open_trade(self, *, signal_id, strategy, sleeve, symbol, side, product, qty,
                    entry_price, stop_price, risk_rs, opened_at, paper) -> int:
+        self._bump()
         return self._ins(m.trades, signal_id=signal_id, strategy=strategy, sleeve=sleeve,
                          symbol=symbol, side=side, product=product, qty=qty,
                          entry_price=entry_price, stop_price=stop_price, risk_rs=risk_rs,
                          opened_at=opened_at, paper=paper)
 
     def update_trade(self, trade_id: int, **vals) -> None:
+        self._bump()
         self._upd(m.trades, trade_id, **vals)
 
     def close_trade(self, trade_id: int, *, exit_price, exit_reason, gross_pnl, charges,
@@ -82,6 +90,7 @@ class Journal:
         t = self.trade(trade_id)
         net = gross_pnl - charges
         r = net / t["risk_rs"] if t["risk_rs"] else None
+        self._bump()
         self._upd(m.trades, trade_id, exit_price=exit_price, exit_reason=exit_reason,
                   gross_pnl=gross_pnl, charges=charges, net_pnl=net, r_multiple=r,
                   closed_at=closed_at)
@@ -90,7 +99,10 @@ class Journal:
         return self._rows(select(m.trades).where(m.trades.c.id == trade_id))[0]
 
     def open_trades(self) -> list[dict]:
-        return self._rows(select(m.trades).where(m.trades.c.closed_at.is_(None)))
+        key = ("open",)
+        if key not in self._cache:
+            self._cache[key] = self._rows(select(m.trades).where(m.trades.c.closed_at.is_(None)))
+        return [dict(r) for r in self._cache[key]]
 
     def closed_trades(self, since: datetime | None = None, sleeve: str | None = None,
                       strategy: str | None = None, limit: int | None = None) -> list[dict]:
@@ -118,7 +130,10 @@ class Journal:
             return int(c.execute(q).scalar_one())
 
     def realised_net_since(self, since: datetime, sleeve: str | None = None) -> float:
-        return sum(t["net_pnl"] or 0 for t in self.closed_trades(since, sleeve))
+        key = ("realised", since, sleeve)
+        if key not in self._cache:
+            self._cache[key] = sum(t["net_pnl"] or 0 for t in self.closed_trades(since, sleeve))
+        return self._cache[key]
 
     # -- cash ledger (fills) ----------------------------------------------------
     def cash_flow_since(self, since: datetime | None) -> tuple[float, float]:

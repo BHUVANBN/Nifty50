@@ -56,6 +56,7 @@ contracts:
   iv_skip_percentile: 0.80
 execution:
   entry_timeout_sec: 180
+  delivery_entry_timeout_sec: 600     # 15:20 delivery order dies at the 15:30 close (backtest: next bar)
   entry_runaway_r: 0.5
   stop_place_deadline_sec: 2
   stop_limit_buffer_pct: 0.003
@@ -105,3 +106,6 @@ costs:                      # VERIFY against Angel One's current rate card
 backtest:
   initial_capital: 500000
   risk_free_rate: 0.065
+  park_idle_in_liquid: true   # swing: idle cash sits in the liquid ETF while the regime is off
+  liquid_yield: 0.06          # annual, net of expense ratio (approximation)
+  mc_drawdown_paths: 10000

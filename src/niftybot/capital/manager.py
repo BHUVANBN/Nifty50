@@ -50,7 +50,31 @@ class CapitalManager:
     def tradable_capital(self) -> float:
         """Available funds × capital_usage. In paper mode the PaperBroker is
         seeded with `paper_capital` from config, so the same path applies."""
-        return max(0.0, self.broker.funds().available) * self.s.capital_usage
+        return max(0.0, self.equity_base()) * self.s.capital_usage
+
+    def equity_base(self) -> float:
+        """Available funds plus delivery holdings at market (swing positions are
+        capital the account owns, not margin)."""
+        held = 0.0
+        for p in self.broker.positions():
+            if p.product == "DELIVERY" and p.qty > 0:
+                inst = self.broker.instrument(p.symbol)
+                px = self.broker.ltp(p.symbol) or p.avg_price
+                held += p.qty * px * inst.point_value
+        return self.broker.funds().available + held
+
+    def equity(self) -> float:
+        """Mark-to-market account value: cash + equity/option holdings at market +
+        unrealised futures P&L."""
+        eq = self.broker.funds().net_cash
+        for p in self.broker.positions():
+            inst = self.broker.instrument(p.symbol)
+            px = self.broker.ltp(p.symbol) or p.avg_price
+            if inst.segment == "FUT":
+                eq += (px - p.avg_price) * p.qty * inst.point_value
+            else:
+                eq += px * p.qty * inst.point_value
+        return eq
 
     def risk_fraction(self, sleeve: str) -> float:
         ov = self.risk_override(sleeve)
